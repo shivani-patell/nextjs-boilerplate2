@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# JHealthcare Initiative – Frontline Feedback
 
-## Getting Started
+Anonymous, three-step survey for reporting unusual drug effects: **Disclaimer → Questions → Resources**, then submit. Built with [Next.js](https://nextjs.org) and Tailwind CSS.
 
-First, run the development server:
+## What’s in this repo
+
+- **`app/page.tsx`** – Survey UI (progress, all questions, resources, OPC opt-in).
+- **`app/api/submit/route.ts`** – Receives submissions as `multipart/form-data`. On Vercel, payloads appear under **Project → Logs** (for demos; replace with a database or email service for production use).
+- **`public/j-healthcare-logo.svg`** – Header logo.
+
+## Run it on your computer
+
+1. Install [Node.js](https://nodejs.org) (LTS).
+2. In this folder, install dependencies and start the dev server:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+3. Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other commands:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run build   # production build
+npm run lint    # ESLint
+```
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Push this repo to GitHub.
+2. In [Vercel](https://vercel.com), **Import** the repository and deploy (defaults work for Next.js).
+3. Each deploy will use the latest `main` branch.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Privacy policy link
+
+The disclaimer links to the published privacy policy at  
+`https://survey-tool-j-healthcare.vercel.app/privacy-policy`  
+(update the constant in `app/page.tsx` if that URL changes).

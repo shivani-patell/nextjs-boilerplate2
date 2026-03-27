@@ -108,6 +108,8 @@ export default function FrontlineFeedbackSurvey() {
   const [success, setSuccess] = useState(false);
   const [form, setForm] = useState<FormState>(initialForm);
   const [step2Error, setStep2Error] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const formId = useId();
 
@@ -116,6 +118,7 @@ export default function FrontlineFeedbackSurvey() {
     setStep(1);
     setSuccess(false);
     setStep2Error(null);
+    setSubmitError(null);
   }, []);
 
   useEffect(() => {
@@ -147,16 +150,39 @@ export default function FrontlineFeedbackSurvey() {
     if (!err) setStep(3);
   };
 
-  const handleFinalSubmit = (e: React.FormEvent) => {
+  const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      ...form,
-      photoFile:
-        form.photoFile &&
-        `${form.photoFile.name} (${form.photoFile.size} bytes)`,
-    };
-    console.log("Frontline report:", payload);
-    setSuccess(true);
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append("incidentDate", form.incidentDate);
+      fd.append("incidentTime", form.incidentTime);
+      fd.append("area", form.area);
+      fd.append("intendedSubstance", form.intended);
+      fd.append("gotExpected", form.gotExpected);
+      fd.append("howTaken", form.route);
+      fd.append("howTakenOther", form.routeOther);
+      fd.append("usualSource", form.source);
+      fd.append("newSourceExplain", form.newSourceDetail);
+      fd.append("lookedDifferent", form.lookedDifferent);
+      fd.append("effects", JSON.stringify(form.effects));
+      fd.append("effectsOther", form.effectsOther);
+      fd.append("useFrequency", form.frequency);
+      fd.append("additionalNotes", form.notes);
+      fd.append("opcOptIn", String(form.sendOpcInfo));
+      if (form.photoFile) {
+        fd.append("photo", form.photoFile);
+      }
+
+      const res = await fetch("/api/submit", { method: "POST", body: fd });
+      if (!res.ok) throw new Error("Submit failed");
+      setSuccess(true);
+    } catch {
+      setSubmitError("Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const progressSteps: { step: Step; label: string }[] = [
@@ -665,19 +691,32 @@ export default function FrontlineFeedbackSurvey() {
               </label>
             </div>
 
+            {submitError && (
+              <div
+                className="mt-6 rounded-lg border border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                role="alert"
+              >
+                {submitError}
+              </div>
+            )}
+
             <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:justify-between">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => {
+                  setSubmitError(null);
+                  setStep(2);
+                }}
                 className="order-2 rounded-lg border-2 border-blue-900 bg-white px-6 py-3 font-semibold text-blue-900 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-800 sm:order-1"
               >
                 Back
               </button>
               <button
                 type="submit"
-                className="order-1 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2 sm:order-2 sm:ml-auto"
+                disabled={submitting}
+                className="order-1 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:order-2 sm:ml-auto"
               >
-                Submit Report
+                {submitting ? "Submitting…" : "Submit Report"}
               </button>
             </div>
           </form>
