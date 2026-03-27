@@ -1,451 +1,783 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
+import Image from "next/image";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-const logoSrc = '/logo.png'; // Place your logo as public/logo.png for Vercel deployment. For local dev, copy the PNG to public/logo.png or use full path if using file-loader, but public/ is recommended.
+const PRIVACY_POLICY_URL =
+  "https://survey-tool-j-healthcare.vercel.app/privacy-policy";
 
-interface FormData {
-  when: string;
+type Step = 1 | 2 | 3;
+
+type FormState = {
+  incidentDate: string;
+  incidentTime: string;
   area: string;
   intended: string;
-  expected: 'yes' | 'no';
-  how: string;
-  usualSource: 'same' | 'new';
-  newSourceExplain: string;
-  lookDifferent: 'yes' | 'no';
-  photo: File | null;
-  unusualEffects: string[];
-  frequency: 'first' | 'recent' | 'common';
-  other: string;
-  opc: boolean;
-  email?: string;
+  gotExpected: "" | "yes" | "no";
+  route: "" | "inject" | "smoke" | "snort" | "eat" | "other";
+  routeOther: string;
+  source: "" | "same" | "new";
+  newSourceDetail: string;
+  lookedDifferent: "" | "yes" | "no";
+  photoFile: File | null;
+  effects: string[];
+  effectsOther: string;
+  frequency: "" | "first" | "recent" | "common";
+  notes: string;
+  sendOpcInfo: boolean;
+};
+
+const initialForm: FormState = {
+  incidentDate: "",
+  incidentTime: "",
+  area: "",
+  intended: "",
+  gotExpected: "",
+  route: "",
+  routeOther: "",
+  source: "",
+  newSourceDetail: "",
+  lookedDifferent: "",
+  photoFile: null,
+  effects: [],
+  effectsOther: "",
+  frequency: "",
+  notes: "",
+  sendOpcInfo: false,
+};
+
+const ROUTE_OPTIONS = [
+  { value: "inject", label: "Inject" },
+  { value: "smoke", label: "Smoke" },
+  { value: "snort", label: "Snort" },
+  { value: "eat", label: "Eat" },
+  { value: "other", label: "Other" },
+] as const;
+
+const EFFECT_OPTIONS = [
+  { value: "hit-fast", label: "Hit too fast" },
+  { value: "hit-slow", label: "Hit too slow" },
+  { value: "lasted-short", label: "Lasted too short" },
+  { value: "lasted-long", label: "Lasted too long" },
+  {
+    value: "psychosis",
+    label: "Psychosis (confusion/hallucinations)",
+  },
+  { value: "heavy-sedation", label: "Heavy sedation" },
+  { value: "panic", label: "Panic attack" },
+  { value: "other", label: "Other (describe below)" },
+] as const;
+
+const inputClass =
+  "w-full rounded-lg border border-neutral-400 bg-white px-3 py-2.5 text-base text-black placeholder:text-neutral-500 shadow-sm focus:border-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-800/30";
+
+const labelClass = "mb-2 block text-sm font-semibold text-black";
+
+function validateStep2(f: FormState): string | null {
+  if (!f.incidentDate.trim()) return "Please enter the date of the incident.";
+  if (!f.incidentTime.trim()) return "Please enter the time of the incident.";
+  if (!f.area.trim()) return "Please enter the rough area or neighbourhood.";
+  if (!f.intended.trim()) return "Please describe what you intended to take.";
+  if (!f.gotExpected) return "Please answer whether you got what you expected.";
+  if (!f.route) return "Please select how it was taken.";
+  if (f.route === "other" && !f.routeOther.trim()) {
+    return "Please describe how it was taken (Other).";
+  }
+  if (!f.source) return "Please indicate whether the source was usual or new.";
+  if (f.source === "new" && !f.newSourceDetail.trim()) {
+    return "Please briefly describe the new source.";
+  }
+  if (!f.lookedDifferent) {
+    return "Please answer whether the substance looked or smelled different.";
+  }
+  const hasEffect =
+    f.effects.length > 0 ||
+    (f.effects.includes("other") && f.effectsOther.trim().length > 0);
+  if (!hasEffect) {
+    return "Please select at least one effect, or describe under Other.";
+  }
+  if (f.effects.includes("other") && !f.effectsOther.trim()) {
+    return "Please describe the other effect(s).";
+  }
+  if (!f.frequency) return "Please answer how often you use.";
+  return null;
 }
 
-export default function Home() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [formData, setFormData] = useState<FormData>({
-    when: '',
-    area: '',
-    intended: '',
-    expected: 'yes',
-    how: '',
-    usualSource: 'same',
-    newSourceExplain: '',
-    lookDifferent: 'no',
-    photo: null,
-    unusualEffects: [],
-    frequency: 'first',
-    other: '',
-    opc: false,
-  });
+export default function FrontlineFeedbackSurvey() {
+  const [step, setStep] = useState<Step>(1);
+  const [success, setSuccess] = useState(false);
+  const [form, setForm] = useState<FormState>(initialForm);
+  const [step2Error, setStep2Error] = useState<string | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const formId = useId();
 
-  const updateFormData = (updates: Partial<FormData>) => {
-    setFormData(prev => ({ ...prev, ...updates }));
+  const resetAll = useCallback(() => {
+    setForm(initialForm);
+    setStep(1);
+    setSuccess(false);
+    setStep2Error(null);
+  }, []);
+
+  useEffect(() => {
+    mainRef.current?.focus();
+  }, [step, success]);
+
+  const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleNext = () => {
-    if (currentPage < 3) setCurrentPage(currentPage + 1);
+  const toggleEffect = (value: string) => {
+    setForm((prev) => {
+      const has = prev.effects.includes(value);
+      const effects = has
+        ? prev.effects.filter((e) => e !== value)
+        : [...prev.effects, value];
+      return { ...prev, effects };
+    });
   };
 
-  const handleBack = () => {
-    if (currentPage > 1) setCurrentPage(currentPage - 1);
+  const goNextFromDisclaimer = () => {
+    setStep2Error(null);
+    setStep(2);
   };
 
-  const handleSubmit = async () => {
-    // Simulate submit - in real, POST to API route or external endpoint
-    console.log('Submitting:', formData);
-    // For demo: alert('Submitted!');
-    setCurrentPage(4); // Thank you page
+  const goToReview = () => {
+    const err = validateStep2(form);
+    setStep2Error(err);
+    if (!err) setStep(3);
   };
 
-  const ProgressBar = () => (
-    <div className="w-full bg-gray-200 rounded-full h-2 mb-8">
-      <div 
-        className="bg-gradient-to-r from-blue-900 to-blue-500 h-2 rounded-full transition-all duration-300" 
-        style={{ width: `${(currentPage / 3) * 100}%` }}
-      />
-    </div>
-  );
+  const handleFinalSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...form,
+      photoFile:
+        form.photoFile &&
+        `${form.photoFile.name} (${form.photoFile.size} bytes)`,
+    };
+    console.log("Frontline report:", payload);
+    setSuccess(true);
+  };
 
-  if (currentPage === 4) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-blue-900 to-blue-500 flex flex-col items-center justify-center p-4 text-white">
-        <h1 className="text-3xl font-bold mb-8">Thank you!</h1>
-        <p className="text-xl mb-8 text-center max-w-md">Received – data logged safely. Your report helps track supply risks.</p>
-      </div>
-    );
-  }
+  const progressSteps: { step: Step; label: string }[] = [
+    { step: 1, label: "Disclaimer" },
+    { step: 2, label: "Questions" },
+    { step: 3, label: "Resources" },
+  ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-blue-900 via-blue-800 to-blue-500 flex flex-col items-center p-4 pt-12 pb-12">
-      <div className="w-full max-w-md">
-        <ProgressBar />
-        
-        <div className="bg-white rounded-2xl shadow-2xl p-8 mb-8">
-          {currentPage === 1 && (
-            <>
-              <div className="flex justify-center mb-6">
-                <img src={logoSrc} alt="J Healthcare Initiative" className="h-16 w-auto" />
-              </div>
-              <h1 className="text-2xl font-bold text-blue-900 mb-6 text-center">Report Unusual Drug Effects – Help Canadians Stay Informed</h1>
-              
-              <div className="bg-yellow-100 border border-yellow-400 rounded-lg p-4 mb-6">
-                <div className="text-yellow-800 font-semibold mb-2">⚠️ Important Notice:</div>
-                <ul className="text-sm space-y-1">
-                  <li>• Emergency: Call 911 immediately</li>
-                  <li>• Help: Safespot: 800-972-0590 and National Overdose Response Service 1-888-688-NORS(6677)</li>
-                  <li>• Call the Alcohol Drug Helpline on 1-800-787-7797 or text 8681, available 24/7.</li>
-                </ul>
-              </div>
+    <div className="flex min-h-[100dvh] min-h-screen flex-col bg-blue-950">
+      <header className="shrink-0 border-b border-blue-800 bg-blue-950 px-4 py-5 sm:px-8">
+        <div className="mx-auto flex max-w-5xl flex-col items-center gap-4 text-center sm:flex-row sm:items-center sm:text-left">
+          <Image
+            src="/j-healthcare-logo.svg"
+            alt="J Healthcare Initiative"
+            width={56}
+            height={56}
+            className="h-14 w-14 shrink-0"
+            priority
+          />
+          <div className="min-w-0 text-white">
+            <p className="text-xs font-medium uppercase tracking-wide text-blue-200">
+              JHealthcare Initiative
+            </p>
+            <h1 className="text-balance text-xl font-bold leading-tight sm:text-2xl">
+              Frontline Feedback
+            </h1>
+            <p className="mt-1 text-balance text-sm text-blue-100 sm:text-base">
+              Report Unusual Drug Effects – Help Canadians Stay Informed
+            </p>
+          </div>
+        </div>
+      </header>
 
-              <div className="space-y-3 mb-8 text-sm">
-                <div className="flex items-start">
-                  <span className="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xs mr-2 mt-0.5">✓</span>
-                  <span>Your report is completely confidential</span>
-                </div>
-                <div className="flex items-start">
-                  <span className="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xs mr-2 mt-0.5">✓</span>
-                  <span>You don&apos;t need to provide any personal information if you don&apos;t want to</span>
-                </div>
-                <div className="flex items-start">
-                  <span className="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xs mr-2 mt-0.5">✓</span>
-                  <span>Your information will not be shared with law enforcement</span>
-                </div>
-                <div className="flex items-start">
-                  <span className="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xs mr-2 mt-0.5">✓</span>
-                  <span>Providing as much detail as possible helps us keep others safe</span>
-                </div>
-                <div className="flex items-start">
-                  <span className="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xs mr-2 mt-0.5">✓</span>
-                  <span>The form takes about 2-3 minutes to complete</span>
-                </div>
-              </div>
+      {!success && (
+        <div
+          className="border-b border-blue-800 bg-blue-950 px-4 py-3 sm:px-8"
+          aria-label="Survey progress"
+        >
+          <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <ol className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              {progressSteps.map(({ step: n, label }) => {
+                const active = step === n;
+                return (
+                  <li key={n}>
+                    <span
+                      className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium ${
+                        active
+                          ? "bg-white text-blue-950"
+                          : "bg-blue-900/80 text-blue-100"
+                      }`}
+                      aria-current={active ? "step" : undefined}
+                    >
+                      {n}/3 {label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <div
+              className="h-2 w-full overflow-hidden rounded-full bg-blue-900 sm:max-w-xs"
+              role="presentation"
+            >
+              <div
+                className="h-full rounded-full bg-white transition-[width] duration-300 ease-out"
+                style={{ width: `${(step / 3) * 100}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
-              <p className="text-xs mb-4">
-                You can find out more about how we use this information by checking our{' '}
-                <a href="https://survey-tool-j-healthcare.vercel.app/privacy-policy" className="text-blue-600 underline" target="_blank" rel="noopener noreferrer">
-                  Privacy Policy
-                </a>.
+      <main
+        ref={mainRef}
+        tabIndex={-1}
+        className="flex flex-1 flex-col bg-white text-black outline-none"
+      >
+        {success ? (
+          <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-10 sm:px-8">
+            <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center shadow-sm">
+              <h2 className="text-2xl font-bold text-black">
+                Received – data logged safely
+              </h2>
+              <p className="mt-3 text-neutral-800">
+                Thank you. Your report helps track supply risks safely.
               </p>
-
-              <div className="mb-6">
-                <h3 className="font-semibold text-blue-900 mb-3 text-lg">What we collect</h3>
-                <ul className="text-sm space-y-1">
-                  <li>• When & rough area it happened</li>
-                  <li>• What you planned to take vs got</li>
-                  <li>• How it was used & what it looked like</li>
-                  <li>• Your experience (effects, timing)</li>
-                  <li>• Photo (optional, helps ID supply)</li>
-                  <li>• Email (optional, only if you want updates)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h3 className="font-semibold text-blue-900 mb-3 text-lg">How your report helps</h3>
-                <ul className="text-sm space-y-1">
-                  <li>• Spot dangerous/contaminated batches</li>
-                  <li>• Warn others about local supply risks</li>
-                  <li>• Track patterns across BC communities</li>
-                  <li>• Shape better harm reduction programs</li>
-                  <li>• Guide advocacy for safer treatment options</li>
-                </ul>
-              </div>
-
               <button
-                onClick={handleNext}
-                className="w-full bg-gradient-to-r from-blue-900 to-blue-500 text-white py-4 rounded-xl font-semibold text-lg mt-8 hover:from-blue-800 hover:to-blue-400 transition-all duration-200"
+                type="button"
+                onClick={resetAll}
+                className="mt-8 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2"
               >
-                I Understand, Continue →
+                Submit another report
               </button>
-            </>
-          )}
-
-          {currentPage === 2 && (
-            <div className="space-y-6">
-              <h1 className="text-2xl font-bold text-blue-900 text-center">Questions</h1>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">1. When did the incident take place?</label>
-                <input
-                  type="datetime-local"
-                  value={formData.when}
-                  onChange={(e) => updateFormData({ when: e.target.value })}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
+            </div>
+          </div>
+        ) : step === 1 ? (
+          <DisclaimerContent onContinue={goNextFromDisclaimer} />
+        ) : step === 2 ? (
+          <form
+            id={formId}
+            className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-8"
+            onSubmit={(e) => e.preventDefault()}
+          >
+            <h2 className="mb-6 text-xl font-bold text-black">
+              Incident details
+            </h2>
+            {step2Error && (
+              <div
+                role="alert"
+                className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900"
+              >
+                {step2Error}
               </div>
+            )}
 
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">2. What was the rough area/neighbourhood of the incident?</label>
-                <input
-                  type="text"
-                  placeholder="Vancouver DTES, Surrey, etc."
-                  value={formData.area}
-                  onChange={(e) => updateFormData({ area: e.target.value })}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">3. What did you intend to take?</label>
-                <input
-                  type="text"
-                  placeholder="e.g., fentanyl, heroin, coke, medetomidine"
-                  value={formData.intended}
-                  onChange={(e) => updateFormData({ intended: e.target.value })}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">4. Did you get the substance that you expected?</label>
-                <div className="flex space-x-4 pl-1">
-                  <label className="flex items-center">
+            <div className="space-y-8">
+              <fieldset className="space-y-3">
+                <legend className={`${labelClass} text-base`}>
+                  1. When did the incident take place?
+                </legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className={labelClass} htmlFor="incident-date">
+                      Date
+                    </label>
                     <input
-                      type="radio"
-                      name="expected"
-                      value="yes"
-                      checked={formData.expected === 'yes'}
-                      onChange={(e) => updateFormData({ expected: e.target.value as 'yes' })}
-                      className="mr-2"
+                      id="incident-date"
+                      type="date"
+                      value={form.incidentDate}
+                      onChange={(e) =>
+                        setField("incidentDate", e.target.value)
+                      }
+                      className={inputClass}
+                      required
                     />
-                    Yes
-                  </label>
-                  <label className="flex items-center">
+                  </div>
+                  <div>
+                    <label className={labelClass} htmlFor="incident-time">
+                      Time
+                    </label>
                     <input
-                      type="radio"
-                      name="expected"
-                      value="no"
-                      checked={formData.expected === 'no'}
-                      onChange={(e) => updateFormData({ expected: e.target.value as 'no' })}
-                      className="mr-2"
+                      id="incident-time"
+                      type="time"
+                      value={form.incidentTime}
+                      onChange={(e) =>
+                        setField("incidentTime", e.target.value)
+                      }
+                      className={inputClass}
+                      required
                     />
-                    No
-                  </label>
+                  </div>
                 </div>
+              </fieldset>
+
+              <div>
+                <label className={labelClass} htmlFor="area">
+                  2. What was the rough area/neighbourhood of the incident?
+                </label>
+                <input
+                  id="area"
+                  type="text"
+                  value={form.area}
+                  onChange={(e) => setField("area", e.target.value)}
+                  placeholder="Vancouver DTES, Surrey, etc."
+                  className={inputClass}
+                  autoComplete="off"
+                />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">5. How was it taken?</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {['Inject', 'Smoke', 'Snort', 'Eat', 'Other'].map((opt) => (
-                    <label key={opt} className="flex items-center p-2 border rounded-lg hover:bg-gray-50 cursor-pointer">
+                <label className={labelClass} htmlFor="intended">
+                  3. What did you intend to take?
+                </label>
+                <input
+                  id="intended"
+                  type="text"
+                  value={form.intended}
+                  onChange={(e) => setField("intended", e.target.value)}
+                  placeholder="e.g., fentanyl, heroin, coke, medetomidine"
+                  className={inputClass}
+                  autoComplete="off"
+                />
+              </div>
+
+              <fieldset>
+                <legend className={labelClass}>
+                  4. Did you get the substance that you expected?
+                </legend>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  {(["yes", "no"] as const).map((v) => (
+                    <label
+                      key={v}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50"
+                    >
                       <input
                         type="radio"
-                        name="how"
-                        value={opt.toLowerCase()}
-                        checked={formData.how === opt.toLowerCase()}
-                        onChange={(e) => updateFormData({ how: e.target.value })}
-                        className="mr-2"
+                        name="gotExpected"
+                        value={v}
+                        checked={form.gotExpected === v}
+                        onChange={() => setField("gotExpected", v)}
+                        className="h-4 w-4 accent-blue-900"
                       />
-                      {opt}
+                      <span className="capitalize">{v}</span>
                     </label>
                   ))}
                 </div>
-              </div>
+              </fieldset>
 
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">6. Was the substance from your usual source?</label>
-                <div className="flex space-x-4 pl-1">
-                  <label className="flex items-center">
+              <fieldset>
+                <legend className={labelClass}>5. How was it taken?</legend>
+                <div className="flex flex-col gap-2">
+                  {ROUTE_OPTIONS.map(({ value, label }) => (
+                    <label
+                      key={value}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50"
+                    >
+                      <input
+                        type="radio"
+                        name="route"
+                        value={value}
+                        checked={form.route === value}
+                        onChange={() => setField("route", value)}
+                        className="h-4 w-4 accent-blue-900"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+                {form.route === "other" && (
+                  <div className="mt-3">
+                    <label className={labelClass} htmlFor="route-other">
+                      Describe (other)
+                    </label>
+                    <input
+                      id="route-other"
+                      type="text"
+                      value={form.routeOther}
+                      onChange={(e) =>
+                        setField("routeOther", e.target.value)
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+              </fieldset>
+
+              <fieldset>
+                <legend className={labelClass}>
+                  6. Was the substance from your usual source?
+                </legend>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50">
                     <input
                       type="radio"
-                      name="usualSource"
+                      name="source"
                       value="same"
-                      checked={formData.usualSource === 'same'}
-                      onChange={(e) => updateFormData({ usualSource: e.target.value as 'same' })}
-                      className="mr-2"
+                      checked={form.source === "same"}
+                      onChange={() => setField("source", "same")}
+                      className="h-4 w-4 accent-blue-900"
                     />
                     Same source
                   </label>
-                  <label className="flex items-center">
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50">
                     <input
                       type="radio"
-                      name="usualSource"
+                      name="source"
                       value="new"
-                      checked={formData.usualSource === 'new'}
-                      onChange={(e) => updateFormData({ usualSource: e.target.value as 'new' })}
-                      className="mr-2"
+                      checked={form.source === "new"}
+                      onChange={() => setField("source", "new")}
+                      className="h-4 w-4 accent-blue-900"
                     />
                     New source
                   </label>
                 </div>
-                {formData.usualSource === 'new' && (
-                  <input
-                    type="text"
-                    placeholder="Explain new source..."
-                    value={formData.newSourceExplain}
-                    onChange={(e) => updateFormData({ newSourceExplain: e.target.value })}
-                    className="w-full mt-2 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
+                {form.source === "new" && (
+                  <div className="mt-3">
+                    <label className={labelClass} htmlFor="new-source-detail">
+                      Tell us about the new source
+                    </label>
+                    <textarea
+                      id="new-source-detail"
+                      value={form.newSourceDetail}
+                      onChange={(e) =>
+                        setField("newSourceDetail", e.target.value)
+                      }
+                      rows={3}
+                      className={inputClass}
+                    />
+                  </div>
                 )}
-              </div>
+              </fieldset>
 
-              <div className="space-y-3">
-                <label className="block text-sm font-semibold text-gray-700">7. Did the substance look/smell different?</label>
-                <div className="flex space-x-4 pl-1 mb-2">
-                  <label className="flex items-center">
-                    <input
-                      type="radio"
-                      name="lookDifferent"
-                      value="yes"
-                      checked={formData.lookDifferent === 'yes'}
-                      onChange={(e) => updateFormData({ lookDifferent: e.target.value as 'yes' })}
-                      className="mr-2"
-                    />
-                    Yes
-                  </label>
-                  <label className="flex items-center">
-                    <input
-                      type="radio"
-                      name="lookDifferent"
-                      value="no"
-                      checked={formData.lookDifferent === 'no'}
-                      onChange={(e) => updateFormData({ lookDifferent: e.target.value as 'no' })}
-                      className="mr-2"
-                    />
-                    No
-                  </label>
-                </div>
-                <input type="file" accept="image/*" onChange={(e) => updateFormData({ photo: e.target.files?.[0] || null })} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">8. Did you experience any unusual effects?</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    'Hit too fast', 'Hit too slow', 'Lasted too short', 'Lasted too long',
-                    'Psychosis (confusion/hallucinations)', 'Heavy sedation', 'Panic attack', 'Other'
-                  ].map((effect) => (
-                    <label key={effect} className="flex items-center p-2 border rounded-lg hover:bg-gray-50 cursor-pointer">
+              <fieldset>
+                <legend className={labelClass}>
+                  7. Did the substance look/smell different?
+                </legend>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {(["yes", "no"] as const).map((v) => (
+                    <label
+                      key={v}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50"
+                    >
                       <input
-                        type="checkbox"
-                        checked={formData.unusualEffects.includes(effect)}
-                        onChange={(e) => {
-                          const newEffects = e.target.checked
-                            ? [...formData.unusualEffects, effect]
-                            : formData.unusualEffects.filter(eff => eff !== effect);
-                          updateFormData({ unusualEffects: newEffects });
-                        }}
-                        className="mr-2"
+                        type="radio"
+                        name="lookedDifferent"
+                        value={v}
+                        checked={form.lookedDifferent === v}
+                        onChange={() => setField("lookedDifferent", v)}
+                        className="h-4 w-4 accent-blue-900"
                       />
-                      <span className="text-xs">{effect}</span>
+                      <span className="capitalize">{v}</span>
                     </label>
                   ))}
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">9. How often do you use?</label>
-                <div className="flex space-x-4 pl-1">
-                  <label className="flex items-center">
-                    <input
-                      type="radio"
-                      name="frequency"
-                      value="first"
-                      checked={formData.frequency === 'first'}
-                      onChange={(e) => updateFormData({ frequency: e.target.value as 'first' })}
-                      className="mr-2"
-                    />
-                    First time
+                <div className="mt-4">
+                  <label className={labelClass} htmlFor="photo">
+                    Photo (optional — helps identify supply)
                   </label>
-                  <label className="flex items-center" style={{ whiteSpace: 'nowrap' }}>
-                    <input
-                      type="radio"
-                      name="frequency"
-                      value="recent"
-                      checked={formData.frequency === 'recent'}
-                      onChange={(e) => updateFormData({ frequency: e.target.value as 'recent' })}
-                      className="mr-2"
-                    />
-                    Recent pattern
-                  </label>
-                  <label className="flex items-center">
-                    <input
-                      type="radio"
-                      name="frequency"
-                      value="common"
-                      checked={formData.frequency === 'common'}
-                      onChange={(e) => updateFormData({ frequency: e.target.value as 'common' })}
-                      className="mr-2"
-                    />
-                    Common now
-                  </label>
+                  <input
+                    id="photo"
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setField(
+                        "photoFile",
+                        e.target.files?.[0] ?? null
+                      )
+                    }
+                    className="block w-full text-sm text-black file:mr-4 file:rounded-lg file:border-0 file:bg-blue-900 file:px-4 file:py-2 file:font-semibold file:text-white"
+                  />
                 </div>
-              </div>
+              </fieldset>
+
+              <fieldset>
+                <legend className={labelClass}>
+                  8. Did you experience any unusual effects? (select all that
+                  apply)
+                </legend>
+                <div className="flex flex-col gap-2">
+                  {EFFECT_OPTIONS.map(({ value, label }) => (
+                    <label
+                      key={value}
+                      className="flex min-h-[44px] cursor-pointer items-start gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.effects.includes(value)}
+                        onChange={() => toggleEffect(value)}
+                        className="mt-1 h-4 w-4 accent-blue-900"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+                {form.effects.includes("other") && (
+                  <div className="mt-3">
+                    <label className={labelClass} htmlFor="effects-other">
+                      Other — describe
+                    </label>
+                    <textarea
+                      id="effects-other"
+                      value={form.effectsOther}
+                      onChange={(e) =>
+                        setField("effectsOther", e.target.value)
+                      }
+                      rows={3}
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+              </fieldset>
+
+              <fieldset>
+                <legend className={labelClass}>9. How often do you use?</legend>
+                <div className="flex flex-col gap-2">
+                  {(
+                    [
+                      { value: "first", label: "First time" },
+                      { value: "recent", label: "Recent pattern" },
+                      { value: "common", label: "Common now" },
+                    ] as const
+                  ).map(({ value, label }) => (
+                    <label
+                      key={value}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-4 py-2 has-[:checked]:border-blue-900 has-[:checked]:bg-blue-50"
+                    >
+                      <input
+                        type="radio"
+                        name="frequency"
+                        value={value}
+                        checked={form.frequency === value}
+                        onChange={() => setField("frequency", value)}
+                        className="h-4 w-4 accent-blue-900"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
               <div>
-                <label className="block text-sm font-semibold mb-2 text-gray-700">10. Anything else you would like us to know?</label>
+                <label className={labelClass} htmlFor="notes">
+                  10. Anything else you would like us to know?
+                </label>
                 <textarea
+                  id="notes"
+                  value={form.notes}
+                  onChange={(e) => setField("notes", e.target.value)}
                   placeholder="Supply details, experience notes"
-                  rows={3}
-                  value={formData.other}
-                  onChange={(e) => updateFormData({ other: e.target.value })}
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                  rows={4}
+                  className={inputClass}
                 />
               </div>
             </div>
-          )}
 
-          {currentPage === 3 && (
-            <>
-              <h1 className="text-3xl font-bold text-blue-900 mb-8 text-center">Thank you – your report helps track supply risks safely!</h1>
-              
-              <div className="grid grid-cols-1 gap-4 mb-8">
-                <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-6 text-center">
-                  <h3 className="font-semibold text-lg text-blue-900 mb-2">National Overdose Response Service (NORS)</h3>
-                  <p className="text-xl font-bold text-blue-700">1-888-688-6677</p>
-                </div>
-                <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-6 text-center">
-                  <h3 className="font-semibold text-lg text-blue-900 mb-2">Safespot</h3>
-                  <p className="text-xl font-bold text-blue-700">800-972-0590</p>
-                </div>
-                <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-6 text-center">
-                  <h3 className="font-semibold text-lg text-blue-900 mb-2">Alcohol Drug Helpline</h3>
-                  <p className="text-xl font-bold text-blue-700">1-800-787-7797</p>
-                </div>
-              </div>
-
-              <div className="bg-gray-50 border border-gray-200 rounded-xl p-6 mb-6">
-                <label className="flex items-start">
-                  <input
-                    type="checkbox"
-                    checked={formData.opc}
-                    onChange={(e) => updateFormData({ opc: e.target.checked })}
-                    className="mr-3 mt-1 h-5 w-5 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                  />
-                  <span className="text-sm">
-                    Send OPC info? The Overdose Prevention Circle is a free community program where people with drug use experience can safely access harm reduction supplies (needles, pipes, naloxone), get peer support, and connect to treatment options when ready. No judgment, no barriers.
-                  </span>
-                </label>
-              </div>
-
-              <input
-                type="email"
-                placeholder="Email (optional, for updates)"
-                value={formData.email || ''}
-                onChange={(e) => updateFormData({ email: e.target.value })}
-                className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 mb-6"
-              />
-            </>
-          )}
-
-          <div className="flex space-x-4 pt-4">
-            {currentPage > 1 && (
+            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:justify-between">
               <button
-                onClick={handleBack}
-                className="flex-1 bg-gray-500 text-white py-3 rounded-xl font-semibold hover:bg-gray-600 transition-colors"
+                type="button"
+                onClick={() => {
+                  setStep2Error(null);
+                  setStep(1);
+                }}
+                className="order-2 rounded-lg border-2 border-blue-900 bg-white px-6 py-3 font-semibold text-blue-900 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-800 sm:order-1"
               >
                 Back
               </button>
-            )}
-            <button
-              onClick={currentPage === 3 ? handleSubmit : handleNext}
-              className="flex-1 bg-gradient-to-r from-blue-900 to-blue-500 text-white py-3 rounded-xl font-semibold hover:from-blue-800 hover:to-blue-400 transition-all duration-200"
-            >
-              {currentPage === 3 ? 'Submit Report' : 'Review & Submit →'}
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={goToReview}
+                className="order-1 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2 sm:order-2 sm:ml-auto"
+              >
+                Review & Submit →
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form
+            className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-8"
+            onSubmit={handleFinalSubmit}
+          >
+            <h2 className="mb-2 text-2xl font-bold text-black">
+              Thank you – your report helps track supply risks safely!
+            </h2>
+            <p className="mb-8 text-neutral-800">
+              Before you finish, here are resources you can use anytime.
+            </p>
+
+            <ul className="mb-10 grid gap-4 sm:grid-cols-1">
+              <li className="rounded-xl border border-neutral-300 bg-neutral-50 p-5 text-black shadow-sm">
+                <h3 className="font-bold">
+                  National Overdose Response Service (NORS)
+                </h3>
+                <p className="mt-1">
+                  <a
+                    href="tel:1-888-688-6677"
+                    className="font-semibold text-blue-900 underline focus:outline-none focus:ring-2 focus:ring-blue-800"
+                  >
+                    1-888-688-6677
+                  </a>
+                </p>
+              </li>
+              <li className="rounded-xl border border-neutral-300 bg-neutral-50 p-5 text-black shadow-sm">
+                <h3 className="font-bold">Safespot</h3>
+                <p className="mt-1">
+                  <a
+                    href="tel:800-972-0590"
+                    className="font-semibold text-blue-900 underline focus:outline-none focus:ring-2 focus:ring-blue-800"
+                  >
+                    800-972-0590
+                  </a>
+                </p>
+              </li>
+              <li className="rounded-xl border border-neutral-300 bg-neutral-50 p-5 text-black shadow-sm">
+                <h3 className="font-bold">Alcohol Drug Helpline</h3>
+                <p className="mt-1">
+                  <a
+                    href="tel:1-800-787-7797"
+                    className="font-semibold text-blue-900 underline focus:outline-none focus:ring-2 focus:ring-blue-800"
+                  >
+                    1-800-787-7797
+                  </a>
+                </p>
+              </li>
+            </ul>
+
+            <div className="rounded-xl border border-neutral-300 bg-white p-5">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={form.sendOpcInfo}
+                  onChange={(e) =>
+                    setField("sendOpcInfo", e.target.checked)
+                  }
+                  className="mt-1 h-4 w-4 accent-blue-900"
+                />
+                <span className="text-black">
+                  <span className="font-semibold">Send OPC info?</span>{" "}
+                  <span className="text-neutral-800">
+                    (optional) The Overdose Prevention Circle is a free
+                    community program where people with drug use experience can
+                    safely access harm reduction supplies (needles, pipes,
+                    naloxone), get peer support, and connect to treatment
+                    options when ready. No judgment, no barriers.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:justify-between">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="order-2 rounded-lg border-2 border-blue-900 bg-white px-6 py-3 font-semibold text-blue-900 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-800 sm:order-1"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                className="order-1 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2 sm:order-2 sm:ml-auto"
+              >
+                Submit Report
+              </button>
+            </div>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function DisclaimerContent({
+  onContinue,
+}: {
+  onContinue: () => void;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-8">
+      <div className="max-w-none text-black">
+        <p className="text-lg font-semibold">
+          ⚠️ Important Notice:
+        </p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-900">
+          <li>
+            <strong>Emergency:</strong> Call 911 immediately
+          </li>
+          <li>
+            <strong>Help:</strong> Safespot:{" "}
+            <a className="text-blue-900 underline" href="tel:800-972-0590">
+              800-972-0590
+            </a>{" "}
+            and National Overdose Response Service{" "}
+            <a className="text-blue-900 underline" href="tel:1-888-688-6677">
+              1-888-688-NORS (6677)
+            </a>
+          </li>
+          <li>
+            Call the Alcohol Drug Helpline on{" "}
+            <a className="text-blue-900 underline" href="tel:1-800-787-7797">
+              1-800-787-7797
+            </a>{" "}
+            or text 8681, available 24/7.
+          </li>
+        </ul>
+
+        <p className="mt-8 text-lg font-semibold">Privacy:</p>
+        <ul className="mt-2 list-none space-y-1 pl-0 text-neutral-900">
+          <li>✓ Your report is completely confidential</li>
+          <li>
+            ✓ You don&apos;t need to provide any personal information if you
+            don&apos;t want to
+          </li>
+          <li>
+            ✓ Your information will not be shared with law enforcement
+          </li>
+          <li>
+            ✓ Providing as much detail as possible helps us keep others safe
+          </li>
+          <li>✓ The form takes about 2-3 minutes to complete</li>
+        </ul>
+        <p className="mt-4 text-neutral-900">
+          You can find out more about how we use this information by checking
+          our{" "}
+          <a
+            href={PRIVACY_POLICY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-blue-900 underline"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
+
+        <p className="mt-8 text-lg font-semibold">What we collect</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-900">
+          <li>When &amp; rough area it happened</li>
+          <li>What you planned to take vs got</li>
+          <li>How it was used &amp; what it looked like</li>
+          <li>Your experience (effects, timing)</li>
+          <li>Photo (optional, helps ID supply)</li>
+          <li>Email (optional, only if you want updates)</li>
+        </ul>
+
+        <p className="mt-8 text-lg font-semibold">How your report helps</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-900">
+          <li>Spot dangerous/contaminated batches</li>
+          <li>Warn others about local supply risks</li>
+          <li>Track patterns across BC communities</li>
+          <li>Shape better harm reduction programs</li>
+          <li>Guide advocacy for safer treatment options</li>
+        </ul>
+      </div>
+
+      <div className="mt-10">
+        <button
+          type="button"
+          onClick={onContinue}
+          className="w-full rounded-lg bg-blue-900 px-6 py-3.5 text-base font-semibold text-white hover:bg-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:ring-offset-2 sm:w-auto"
+        >
+          I Understand, Continue →
+        </button>
       </div>
     </div>
   );
